@@ -25,7 +25,8 @@ export class ApiClient {
     const url = baseUrl + this.buildQueryString(query)
     const headers = this.mergeHeaders(options.headers)
 
-    const cached = this.getFromCache<z.infer<TResponse>>(url, options.cacheTtlMs)
+    const cacheKey = this.buildCacheKey(url, headers)
+    const cached = this.getFromCache<z.infer<TResponse>>(cacheKey, options.cacheTtlMs)
     if (cached !== undefined) {
       return cached
     }
@@ -34,26 +35,34 @@ export class ApiClient {
       () => this.executeRequest(url, headers, options.responseSchema, options.signal),
       options.retry,
     )
-    this.saveToCache(url, data, options.cacheTtlMs)
+    this.saveToCache(cacheKey, data, options.cacheTtlMs)
     return data
   }
 
-  private getFromCache<T>(url: string, ttlMs?: number): T | undefined {
+  private buildCacheKey(url: string, headers: Record<string, string>): string {
+    const normalizedHeaders = Object.keys(headers)
+      .sort()
+      .map((name) => `${name.toLowerCase()}:${headers[name]}`)
+      .join("|")
+    return `${url}\n${normalizedHeaders}`
+  }
+
+  private getFromCache<T>(key: string, ttlMs?: number): T | undefined {
     if (!ttlMs) return undefined
-  
-    const entry = this.cache.get(url)
+
+    const entry = this.cache.get(key)
     if (!entry) return undefined
-  
+
     if (Date.now() > entry.expiresAt) {
-      this.cache.delete(url)
+      this.cache.delete(key)
       return undefined
     }
     return entry.data as T
   }
-  
-  private saveToCache(url: string, data: unknown, ttlMs?: number): void {
+
+  private saveToCache(key: string, data: unknown, ttlMs?: number): void {
     if (!ttlMs) return
-    this.cache.set(url, { data, expiresAt: Date.now() + ttlMs })
+    this.cache.set(key, { data, expiresAt: Date.now() + ttlMs })
   }
   
   private buildQueryString(_query: unknown): string {
