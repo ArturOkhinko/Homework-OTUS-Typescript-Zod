@@ -30,7 +30,7 @@ export class ApiClient {
       return cached
     }
 
-    const data = this.withRetry(
+    const data = await this.withRetry(
       () => this.executeRequest(url, headers, options.responseSchema, options.signal),
       options.retry,
     )
