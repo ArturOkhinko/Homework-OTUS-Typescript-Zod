@@ -1,16 +1,18 @@
 import { z } from 'zod';
 import type { ApiClientOptions, GetRequestOptions, RetryOptions } from './types.js';
-import { ApiHttpError, ApiValidationError } from './errors.js';
+import { ApiHttpError, ApiNetworkError, ApiValidationError } from './errors.js';
 import { URLSearchParams } from 'node:url';
 
 export class ApiClient {
   private readonly baseURL: string;
   private readonly headers: Record<string, string>;
+  private readonly defaultRetry?: RetryOptions;
   private readonly cache = new Map<string, { data: unknown; expiresAt: number }>()
 
   constructor(options: ApiClientOptions) {
     this.baseURL = options.baseURL.replace(/\/$/, '');
     this.headers = options.headers ?? {};
+    this.defaultRetry = options.retry;
   }
 
   async get<
@@ -33,7 +35,7 @@ export class ApiClient {
 
     const data = await this.withRetry(
       () => this.executeRequest(url, headers, options.responseSchema, options.signal),
-      options.retry,
+      this.mergeRetry(options.retry),
     )
     this.saveToCache(cacheKey, data, options.cacheTtlMs)
     return data
@@ -118,8 +120,8 @@ export class ApiClient {
     responseSchema: TResponse,
     signal?: AbortSignal,
   ): Promise<z.infer<TResponse>> {
-    const response = await fetch(url, { method: "GET", headers, signal })
-  
+    const response = await this.fetchOrThrow(url, headers, signal)
+
     if (response.status >= 400) {
       const details = await this.readBody(response)
       throw new ApiHttpError(response.status, url, details)
@@ -134,8 +136,25 @@ export class ApiClient {
     return result.data
   }
 
+  private async fetchOrThrow(
+    url: string,
+    headers: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    try {
+      return await fetch(url, { method: "GET", headers, signal })
+    } catch (error) {
+      if (signal?.aborted) throw error
+      throw new ApiNetworkError(url, error)
+    }
+  }
+
+  private mergeRetry(local?: RetryOptions): RetryOptions {
+    return { ...this.defaultRetry, ...local }
+  }
+
   private async withRetry<T>(fn: () => Promise<T>, retry?: RetryOptions): Promise<T> {
-    const maxAttempts = retry?.maxAttempts ?? 1
+    const maxAttempts = retry?.maxAttempts ?? 3
     const baseDelay = retry?.baseDelay ?? 0
   
     let lastError: unknown
@@ -155,6 +174,7 @@ export class ApiClient {
   }
   
   private isRetryable(error: unknown): boolean {
+    if (error instanceof ApiNetworkError) return true
     return error instanceof ApiHttpError && error.status >= 500
   }
   
