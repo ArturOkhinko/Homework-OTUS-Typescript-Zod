@@ -14,6 +14,16 @@ export class ApiHttpError extends Error {
   }
 }
 
+export class ApiNetworkError extends Error {
+  readonly url: string;
+
+  constructor(url: string, cause?: unknown) {
+    super(`Network error on ${url}`, { cause });
+    this.name = 'ApiNetworkError';
+    this.url = url;
+  }
+}
+
 export class ApiValidationError extends Error {
   readonly url: string;
   readonly zodError: ZodError;

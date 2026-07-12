@@ -3,6 +3,7 @@ import type { ZodType } from 'zod';
 export interface ApiClientOptions {
   baseURL: string;
   headers?: Record<string, string>;
+  retry?: RetryOptions;
 }
 
 export interface GetRequestOptions<TQuery> {
@@ -16,6 +17,6 @@ export interface GetRequestOptions<TQuery> {
 }
 
 export interface RetryOptions {
-  maxAttempts: number;
-  baseDelay: number;
+  maxAttempts?: number;
+  baseDelay?: number;
 }
