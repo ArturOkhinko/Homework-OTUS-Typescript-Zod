@@ -36,6 +36,7 @@ export class ApiClient {
     const data = await this.withRetry(
       () => this.executeRequest(url, headers, options.responseSchema, options.signal),
       this.mergeRetry(options.retry),
+      options.signal,
     )
     this.saveToCache(cacheKey, data, options.cacheTtlMs)
     return data
@@ -153,10 +154,14 @@ export class ApiClient {
     return { ...this.defaultRetry, ...local }
   }
 
-  private async withRetry<T>(fn: () => Promise<T>, retry?: RetryOptions): Promise<T> {
+  private async withRetry<T>(
+    fn: () => Promise<T>,
+    retry?: RetryOptions,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const maxAttempts = retry?.maxAttempts ?? 3
     const baseDelay = retry?.baseDelay ?? 0
-  
+
     let lastError: unknown
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -167,7 +172,7 @@ export class ApiClient {
         if (!this.isRetryable(error) || isLastAttempt) {
           throw error
         }
-        await this.delay(baseDelay * 2 ** attempt)
+        await this.delay(baseDelay * 2 ** attempt, signal)
       }
     }
     throw lastError
@@ -178,7 +183,24 @@ export class ApiClient {
     return error instanceof ApiHttpError && error.status >= 500
   }
   
-  private delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms))
+  private delay(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason)
+        return
+      }
+
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(signal?.reason)
+      }
+
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort)
+        resolve()
+      }, ms)
+
+      signal?.addEventListener("abort", onAbort, { once: true })
+    })
   }
 }
